@@ -1,354 +1,316 @@
 # Pull, Otimização e Avaliação de Prompts com LangChain e LangSmith
 
-## Objetivo
+## 1. Objetivo do projeto
 
-Você deve entregar um software capaz de:
+Este projeto implementa o ciclo acadêmico de Pull, Otimização e Avaliação de Prompts:
 
-- Fazer pull de prompts do LangSmith Prompt Hub contendo prompts de baixa qualidade
-- Refatorar e otimizar esses prompts usando técnicas avançadas de Prompt Engineering
-- Fazer push dos prompts otimizados de volta ao LangSmith
-- Avaliar a qualidade através de métricas customizadas (Helpfulness, Correctness, F1-Score, Clarity, Precision)
-- Atingir pontuação mínima de 0.8 (80%) em todas as métricas de avaliação
+1. Recuperar o prompt original v1 do LangSmith Prompt Hub.
+2. Otimizar o prompt para converter relatos de bugs em User Stories.
+3. Publicar o prompt v2 com metadados no LangSmith.
+4. Avaliar as duas versões com o mesmo dataset e métricas customizadas.
+5. Validar estruturalmente o prompt com testes determinísticos.
 
-## Exemplo no CLI
+O critério acadêmico exige Helpfulness, Correctness, F1-Score, Clarity, Precision e a média geral iguais ou superiores a 0,8.
 
-Exemplo de prompt RUIM (v1) — apenas ilustrativo, para você entender o ponto de partida:
+## 2. Tecnologias utilizadas
 
-```
-==================================================
-Prompt: {seu_username}/bug_to_user_story_v1
-==================================================
+- Python 3.11.18
+- LangChain e LangChain Core
+- LangSmith 0.13.0
+- Google Gemini `gemini-3.1-flash-lite`, usado na geração e na avaliação
+- PyYAML
+- Pytest
 
-Métricas Derivadas:
-  - Helpfulness: 0.45 ✗
-  - Correctness: 0.52 ✗
+O provedor Google é configurado no `.env.example`. O código preserva suporte a provedores configuráveis, mas os experimentos documentados utilizaram Gemini.
 
-Métricas Base:
-  - F1-Score: 0.48 ✗
-  - Clarity: 0.50 ✗
-  - Precision: 0.46 ✗
+## 3. Arquitetura e fluxo de processamento
 
-❌ STATUS: REPROVADO
-⚠️  Métricas abaixo de 0.8: helpfulness, correctness, f1_score, clarity, precision
-```
-
-Exemplo de prompt OTIMIZADO (v2) — seu objetivo é chegar aqui:
-
-```
-# Após refatorar os prompts e fazer push
-python src/push_prompts.py
-
-# Executar avaliação
-python src/evaluate.py
-
-Executando avaliação dos prompts...
-==================================================
-Prompt: {seu_username}/bug_to_user_story_v2
-==================================================
-
-Métricas Derivadas:
-  - Helpfulness: 0.94 ✓
-  - Correctness: 0.96 ✓
-
-Métricas Base:
-  - F1-Score: 0.93 ✓
-  - Clarity: 0.95 ✓
-  - Precision: 0.92 ✓
-
-✅ STATUS: APROVADO - Todas as métricas >= 0.8
-
-Resultados no LangSmith (notas gravadas como feedback no experimento):
-  {seu_username}/bug_to_user_story_v2
-    https://smith.langchain.com/o/.../datasets/.../compare?selectedSessions=...
+```text
+LangSmith Prompt Hub
+        │
+        ▼
+src/pull_prompts.py ──► prompts/bug_to_user_story_v1.yml
+                                  │
+                                  ▼
+                       prompts/bug_to_user_story_v2.yml
+                                  │
+                                  ▼
+src/push_prompts.py ──► Prompt Hub público + tags/metadados
+                                  │
+                                  ▼
+src/evaluate.py ──────► Dataset de 15 exemplos + LLM-as-a-Judge
+                                  │
+                                  ▼
+                 feedback no LangSmith + resultados agregados
 ```
 
-## Tecnologias obrigatórias
+Componentes principais:
 
-- Linguagem: Python 3.10+
-- Framework: LangChain
-- Plataforma de avaliação: LangSmith
-- Gestão de prompts: LangSmith Prompt Hub
-- Formato de prompts: YAML
+- `src/pull_prompts.py`: recupera `leonanluppi/bug_to_user_story_v1` com `dangerously_pull_public_prompt=True` e salva sua representação local em YAML.
+- `prompts/bug_to_user_story_v2.yml`: contém descrição, versão, técnicas, System Prompt e Human Prompt. A única variável do template é `{bug_report}`, inserida na mensagem Human.
+- `src/push_prompts.py`: valida tipos, versão, técnicas e variáveis; constrói `ChatPromptTemplate`; publica o v2 com `is_public=True`, descrição e tags.
+- `src/evaluate.py`: carrega os 15 exemplos, puxa o prompt público, executa o experimento e grava as cinco notas como feedback.
+- `src/metrics.py`: contém as métricas base e suas regras de avaliação.
+- `src/utils.py`: concentra carregamento YAML, configuração de ambiente e utilitários.
+- `tests/test_prompts.py`: contém seis testes estruturais determinísticos.
 
-## Pacotes recomendados
+O dataset original e os arquivos de produção preservados pelo desafio não foram alterados.
 
-```python
-from langsmith import Client  # Pull/push de prompts, datasets e avaliação
-from langchain_core.prompts import ChatPromptTemplate  # Montagem dos prompts
-from langchain_openai import ChatOpenAI  # LLM OpenAI
-from langchain_google_genai import ChatGoogleGenerativeAI  # LLM Gemini
+## 4. Técnicas Aplicadas (Fase 2)
+
+O prompt definitivo utiliza exatamente cinco técnicas, declaradas em `techniques_applied`.
+
+### Role Prompting
+
+Define a atuação da LLM como especialista em análise de requisitos e elaboração de User Stories orientadas ao valor de negócio. Isso direciona a escolha de persona sem inventar cargo, permissão ou responsabilidade.
+
+Exemplo do YAML: a instrução inicia com “Você é especialista em análise de requisitos...”.
+
+### Few-Shot Prompting
+
+Inclui três pares sintéticos de Input/Output, cobrindo bug funcional simples, regra quantitativa de estoque e integração técnica com informação incompleta. Os exemplos ensinam o padrão esperado sem depender de relatos do dataset de avaliação.
+
+Exemplo: o caso de estoque informa 12 unidades por caixa e 3 caixas; a saída demonstra o cálculo `3 × 12 = 36`.
+
+### Structured Output
+
+Padroniza a resposta textual em `User Story`, `Critérios de aceitação`, e, apenas quando pertinentes, `Contexto técnico` e `Premissas ou pontos a confirmar`. A User Story usa:
+
+```text
+Como [persona], eu quero [objetivo], para que [benefício].
 ```
 
-## OpenAI
+Os critérios usam BDD com `Dado`, `Quando`, `Então` e `E` quando necessário. Não é exigido JSON.
 
-- Crie uma API Key da OpenAI: https://platform.openai.com/api-keys
-- Você vai precisar de um modelo de LLM para responder e de um modelo de LLM para avaliação. Consulte a documentação oficial da OpenAI para ver os modelos disponíveis.
-- Custo estimado: ~$1-5 para completar o desafio
+### Constraint-based Prompting
 
-## Gemini (modelo free)
+Restringe a resposta às evidências do relato, preservando valores, regras, volume, horário, ambiente e comportamentos incorretos informados. Proíbe metas, SLAs, requisitos de UX, causas raiz, números e restrições não fundamentados.
 
-- Crie uma API Key da Google: https://aistudio.google.com/app/apikey
-- Você vai precisar de um modelo de LLM para responder e de um modelo de LLM para avaliação. Consulte a documentação oficial do Google para ver os modelos disponíveis.
-- Os limites de requisições gratuitas mudam com frequência. Consulte os limites atuais na documentação oficial do Google.
+Também separa requisitos funcionais de contexto técnico e investigação, tratando causas técnicas como hipóteses.
 
-## Escolha dos modelos
+### Self-Verification
 
-Este desafio não fixa modelos. Nomes e versões mudam com frequência e alguns são descontinuados, então faz parte do desafio consultar a documentação oficial do provedor que você escolher, ver quais modelos estão disponíveis no momento e selecionar os que atendem ao objetivo. Você pode usar o mesmo modelo para responder e para avaliar, ou um modelo mais capaz na avaliação.
+Antes de responder, a própria chamada de geração verifica silenciosamente cobertura, fidelidade ao domínio, cálculos, redundâncias e requisitos inventados. Não há chamada adicional à LLM nem exposição do raciocínio interno.
 
-## Handle do LangSmith Hub (seu username)
+## 5. Metodologia de avaliação
 
-O LangSmith identifica os prompts que você publica por um **handle público**, no
-formato `handle/nome_do_prompt`. Esse handle é o valor que vai em
-`USERNAME_LANGSMITH_HUB` no `.env`.
+Foram utilizados os mesmos 15 exemplos do dataset original, o mesmo modelo de geração e avaliação (`gemini-3.1-flash-lite`) e os mesmos avaliadores nos três experimentos.
 
-Ele **não existe por padrão**: é criado no momento em que você torna um prompt
-público pela primeira vez. Por isso, faça esta etapa antes de tentar o push:
+O projeto utiliza LLM-as-a-Judge: os avaliadores recebem o relato, a resposta gerada e a referência do dataset. Em `evaluate_f1_score()`, a LLM estima Precision e Recall internos; o código Python calcula o F1-Score pela média harmônica `F1 = 2 × Precision × Recall / (Precision + Recall)`. Clarity e a métrica independente Precision são obtidas por seus respectivos avaliadores (`evaluate_clarity()` e `evaluate_precision()`). A Precision interna usada no F1 não deve ser confundida com a métrica independente retornada por `evaluate_precision()`.
 
-1. Abra o LangSmith e vá em **Prompts**
-2. Crie um prompt qualquer (pode ser de teste) ou abra um que você já tenha
-3. Clique nos **três pontinhos** no canto superior direito, ao lado do botão **Playground**
-4. Escolha **Make Public**
-5. Na tela **Choose your public handle**, defina o seu handle
+As métricas derivadas são calculadas por:
 
-O handle é **definitivo** depois de confirmado, então escolha com calma. Feito
-isso, ele aparece no endereço do prompt (`handle/nome_do_prompt`) e é esse valor
-que você coloca no `.env`.
+- `Helpfulness = (Clarity + Precision) / 2`
+- `Correctness = (F1-Score + Precision) / 2`
 
-## Requisitos
+A média geral é a média aritmética das cinco métricas agregadas. A aprovação exige cada métrica agregada e a média geral `>= 0,8`; não basta apenas atingir a média.
 
-### 1. Pull do Prompt inicial do LangSmith
+## 6. Resultados Finais
 
-O repositório base já contém prompts de baixa qualidade publicados no LangSmith Prompt Hub. Sua primeira tarefa é criar o código capaz de fazer o pull desses prompts para o seu ambiente local.
+### Métricas
 
-Tarefas:
+| Métrica | Baseline v1 | V2 primeira revisão | V2 segunda revisão |
+|---|---:|---:|---:|
+| Helpfulness | 0,8830 | 0,8677 | 0,8697 |
+| Correctness | 0,8395 | 0,8421 | 0,8287 |
+| F1-Score | 0,8264 | 0,8390 | 0,8114 |
+| Clarity | 0,9133 | 0,8900 | 0,8933 |
+| Precision | 0,8527 | 0,8453 | 0,8460 |
+| Média geral | 0,8630 | 0,8568 | 0,8498 |
 
-- Criar seu handle do LangSmith Hub (ver a seção "Handle do LangSmith Hub" acima)
-- Configurar suas credenciais do LangSmith no arquivo .env (conforme o arquivo .env.example)
-- Implementar o script src/pull_prompts.py (esqueleto já existe) que:
-  - Conecta ao LangSmith usando suas credenciais
-  - Faz pull do seguinte prompt: leonanluppi/bug_to_user_story_v1
-  - Salva o prompt localmente em prompts/bug_to_user_story_v1.yml
+Os três experimentos foram aprovados em todas as métricas e na média geral.
 
-Atenção: o LangSmith bloqueia por padrão o pull de prompts identificados por
-`owner/nome`, porque um prompt do Hub é um objeto LangChain serializado e pode vir
-de terceiros. Para o prompt semente do desafio, passe `dangerously_pull_public_prompt=True`
-no `client.pull_prompt(...)`.
+### Indicadores operacionais do LangSmith
 
-### 2. Otimização do Prompt
+| Indicador | Baseline v1 | V2 primeira revisão | V2 segunda revisão |
+|---|---:|---:|---:|
+| Execuções | 15 | 15 | 15 |
+| Input tokens | 5.503 | 20.129 | 15.599 |
+| Output tokens | 5.489 | 4.570 | 5.470 |
+| Total de tokens | 10.992 | 24.699 | 21.069 |
+| Custo estimado em USD | 0,0097 | 0,0119 | 0,0122 |
+| Latência P50 aproximada | 1,67 s | 1,40 s | 1,54 s |
 
-Agora que você tem o prompt inicial, é hora de refatorá-lo usando as técnicas de prompt aprendidas no curso.
+Os custos exibidos pelo LangSmith são estimativas do experimento e não representam necessariamente o custo integral das chamadas dos avaliadores.
 
-Tarefas:
+Na primeira revisão do v2, F1-Score e Correctness melhoraram em relação ao baseline, mas a média geral diminuiu. A quantidade de exemplos com F1-Score inferior a 0,8 caiu de seis no baseline para três.
 
-- Analisar o prompt em prompts/bug_to_user_story_v1.yml
-- Criar um novo arquivo prompts/bug_to_user_story_v2.yml com suas versões otimizadas
-- Aplicar obrigatoriamente Few-shot Learning (exemplos claros de entrada/saída) e pelo menos uma das seguintes técnicas adicionais:
-  - Chain of Thought (CoT): Instruir o modelo a "pensar passo a passo"
-  - Tree of Thought: Explorar múltiplos caminhos de raciocínio
-  - Skeleton of Thought: Estruturar a resposta em etapas claras
-  - ReAct: Raciocínio + Ação para tarefas complexas
-  - Role Prompting: Definir persona e contexto detalhado
-- Documentar no README.md quais técnicas você escolheu e por quê
+A segunda revisão reduziu o System Prompt de 781 para 551 palavras, porém apresentou redução na média geral e no F1-Score em relação à primeira revisão.
 
-Requisitos do prompt otimizado:
+## 7. Análise qualitativa dos resultados
 
-- Deve conter instruções claras e específicas
-- Deve incluir regras explícitas de comportamento
-- Deve ter exemplos de entrada/saída (Few-shot) — obrigatório
-- Deve incluir tratamento de edge cases
-- Deve usar System vs User Prompt adequadamente
+Os três tracings selecionados mostram limites práticos da tarefa e da referência de avaliação:
 
-### 3. Push e Avaliação
+- **Relatório de vendas:** houve dificuldade de cobertura integral dos requisitos e de distinção entre um timeout técnico observado e um objetivo de performance.
+- **Imagens no Safari:** algumas respostas extrapolaram hipóteses técnicas e requisitos não explicitados pelo relato.
+- **Cálculo de desconto no pipeline de vendas:** os valores numéricos e as regras de negócio foram preservados, mas houve limitações de cobertura.
 
-Após refatorar os prompts, você deve enviá-los de volta ao LangSmith Prompt Hub.
+Algumas respostas de referência introduzem requisitos que não aparecem nos relatos originais. Isso limita a interpretação das notas: a LLM não deve inventar requisitos apenas para reproduzir uma referência que extrapola as evidências disponíveis.
 
-Tarefas:
+## 8. Justificativa da escolha do prompt definitivo
 
-- Implementar o script src/push_prompts.py (esqueleto já existe) que:
-  - Lê os prompts otimizados de prompts/bug_to_user_story_v2.yml
-  - Faz push para o LangSmith com nomes versionados: {seu_username}/bug_to_user_story_v2
-  - Adiciona metadados (tags, descrição, técnicas utilizadas)
-- Executar o script e verificar no dashboard do LangSmith se os prompts foram publicados
-- Deixá-lo público (`is_public=True` no push, ou pelo menu "Make Public" na interface)
+A primeira revisão do v2 foi selecionada como base definitiva por apresentar, entre as duas revisões do v2, a melhor média geral, o melhor F1-Score e o melhor Correctness, além de menor custo estimado e menor latência P50.
 
-Lembre-se de que `{seu_username}` é o handle do Hub, e ele só existe depois de você
-ter tornado algum prompt público pelo menos uma vez.
+Revisões públicas:
 
-### 4. Iteração
+- Primeira revisão: `c3332a4d`
+- Segunda revisão: `c54a960f`
+- Revisão definitiva restaurada: `b2470a53`
 
-Espera-se 3-5 iterações.
+A revisão definitiva restaurada possui conteúdo idêntico ao da primeira revisão, conforme validação local e remota. Não houve um quarto experimento após a restauração; portanto, os resultados atribuídos à definitiva correspondem à avaliação histórica da primeira revisão equivalente.
 
-- Analisar métricas baixas e identificar problemas
-- Editar prompt, fazer push e avaliar novamente
-- Repetir até TODAS as métricas >= 0.8
+Essa escolha não demonstra superioridade geral do v2 sobre o baseline. Ela representa a seleção da revisão v2 mais adequada entre as alternativas experimentadas, considerando qualidade agregada e custo operacional.
 
-Cada execução do `src/evaluate.py` cria um **experimento** no LangSmith, ligado ao
-dataset de avaliação. As 5 notas são gravadas como feedback em cada exemplo, o que
-permite comparar suas iterações lado a lado no dashboard. Ao final, o script imprime
-o link direto do experimento.
+## 9. Testes automatizados
 
-```
-Critério de Aprovação:
-- Helpfulness >= 0.8
-- Correctness >= 0.8
-- F1-Score >= 0.8
-- Clarity >= 0.8
-- Precision >= 0.8
+`tests/test_prompts.py` possui seis testes estruturais:
 
-MÉDIA das 5 métricas >= 0.8
-```
+1. Presença e conteúdo não vazio do System Prompt.
+2. Definição explícita de papel.
+3. Formato de User Story e critérios BDD.
+4. Três pares completos de Few-Shot Input/Output.
+5. Ausência case-insensitive de `[TODO]`.
+6. Validação das cinco técnicas, nomes, propósitos e ausência de duplicatas.
 
-IMPORTANTE: TODAS as 5 métricas devem estar >= 0.8, não apenas a média!
+Resultado confirmado: **6 testes aprovados em 0,03 segundo**.
 
-### 5. Testes de Validação
+Esses testes são determinísticos, estruturais e não fazem chamadas externas. Eles não substituem a avaliação semântica realizada no LangSmith.
 
-O que você deve fazer: Edite o arquivo tests/test_prompts.py e implemente, no mínimo, os 6 testes abaixo usando pytest:
+## 10. Evidências experimentais e links públicos
 
-- test_prompt_has_system_prompt: Verifica se o campo existe e não está vazio.
-- test_prompt_has_role_definition: Verifica se o prompt define uma persona (ex: "Você é um Product Manager").
-- test_prompt_mentions_format: Verifica se o prompt exige formato Markdown ou User Story padrão.
-- test_prompt_has_few_shot_examples: Verifica se o prompt contém exemplos de entrada/saída (técnica Few-shot).
-- test_prompt_no_todos: Garante que você não esqueceu nenhum [TODO] no texto.
-- test_minimum_techniques: Verifica (através dos metadados do yaml) se pelo menos 2 técnicas foram listadas.
+### Links
 
-Como validar:
+- Repositório: <https://github.com/Lesamsilva/mba-ia-pull-evaluation-prompt>
+- Prompt original: <https://smith.langchain.com/hub/leonanluppi/bug_to_user_story_v1>
+- Prompt otimizado definitivo: <https://smith.langchain.com/hub/lsamsilva/bug_to_user_story_v2>
+- Dataset público com experimentos: <https://smith.langchain.com/public/896d4b97-3c1f-4df6-90bf-8800ef5e7ace/d>
 
-```
-pytest tests/test_prompts.py
-```
+### Screenshots das avaliações
 
-## Estrutura obrigatória do projeto
+![Avaliação baseline v1](docs/evidencias/01-baseline-v1-langsmith.png)
 
-Faça um fork do repositório base: https://github.com/devfullcycle/mba-ia-pull-evaluation-prompt
+![Avaliação v2](docs/evidencias/03-avaliacao-v2-langsmith.png)
 
-```
-mba-ia-pull-evaluation-prompt/
-├── .env.example              # Template das variáveis de ambiente
-├── requirements.txt          # Dependências Python
-├── README.md                 # Sua documentação do processo
-│
-├── prompts/
-│   ├── bug_to_user_story_v1.yml  # Prompt inicial (já incluso)
-│   └── bug_to_user_story_v2.yml  # Seu prompt otimizado (criar)
-│
-├── datasets/
-│   └── bug_to_user_story.jsonl   # 15 exemplos de bugs (já incluso)
-│
-├── src/
-│   ├── pull_prompts.py       # Pull do LangSmith (implementar)
-│   ├── push_prompts.py       # Push ao LangSmith (implementar)
-│   ├── evaluate.py           # Avaliação automática (pronto)
-│   ├── metrics.py            # 5 métricas implementadas (pronto)
-│   └── utils.py              # Funções auxiliares (pronto)
-│
-├── tests/
-│   └── test_prompts.py       # Testes de validação (implementar)
+### Tracings
+
+- [Tracing de performance — screenshot](docs/evidencias/06-tracing-performance-relatorio.png) · [JSON sanitizado](docs/evidencias/06-tracing-performance-relatorio.json)
+- [Tracing de imagens no Safari — screenshot](docs/evidencias/07-tracing-imagens-safari.png) · [JSON sanitizado](docs/evidencias/07-tracing-imagens-safari.json)
+- [Tracing de cálculo de desconto — screenshot](docs/evidencias/08-tracing-calculo-desconto.png) · [JSON sanitizado](docs/evidencias/08-tracing-calculo-desconto.json)
+
+Os três JSONs são exportações sanitizadas: preservam o conteúdo acadêmico dos inputs e outputs e a hierarquia de execução, mas removem UUIDs internos, identificadores de organização/workspace, `dotted_order`, assinaturas, safety metadata e outros metadados internos desnecessários para publicação pública.
+
+## 11. Como Executar
+
+### Pré-requisitos
+
+- Python 3.11.
+- Conta e API key do LangSmith para pull, push e avaliação.
+- API key do Google AI Studio para o Gemini.
+- Handle público do LangSmith Hub para publicar o prompt.
+
+### Ambiente virtual e dependências
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+# Windows (Prompt de Comando): .venv\Scripts\activate
+# Windows (PowerShell): .venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
-O que você deve implementar:
+### Configuração
 
-- prompts/bug_to_user_story_v2.yml — Criar do zero com seu prompt otimizado
-- src/pull_prompts.py — Implementar o corpo das funções (esqueleto já existe)
-- src/push_prompts.py — Implementar o corpo das funções (esqueleto já existe)
-- tests/test_prompts.py — Implementar os 6 testes de validação (esqueleto já existe)
-- README.md — Documentar seu processo de otimização
+Copie o template e preencha os valores localmente, sem versionar credenciais:
 
-O que já vem pronto (não alterar):
-
-- src/evaluate.py — Script de avaliação completo (cria o experimento no LangSmith e grava as notas como feedback)
-- src/metrics.py — 5 métricas implementadas (Helpfulness, Correctness, F1-Score, Clarity, Precision)
-- src/utils.py — Funções auxiliares
-- datasets/bug_to_user_story.jsonl — Dataset com 15 bugs (5 simples, 7 médios, 3 complexos)
-- Suporte multi-provider (OpenAI e Gemini)
-
-## VirtualEnv para Python
-
-Crie e ative um ambiente virtual antes de instalar dependências:
-
-```
-python3 -m venv venv
-source venv/bin/activate  # No Windows: venv\Scripts\activate
-pip install -r requirements.txt
+```bash
+cp .env.example .env
 ```
 
-## Ordem de execução
+Configure no `.env` as variáveis previstas pelo projeto, incluindo:
 
-1. Executar pull dos prompts ruins
-
-```
-python src/pull_prompts.py
-```
-
-2. Refatorar prompts
-
-Edite manualmente o arquivo prompts/bug_to_user_story_v2.yml aplicando as técnicas aprendidas no curso.
-
-3. Fazer push dos prompts otimizados
-
-```
-python src/push_prompts.py
+```dotenv
+LANGSMITH_API_KEY=<sua-chave-langsmith>
+USERNAME_LANGSMITH_HUB=<seu-handle>
+GOOGLE_API_KEY=<sua-chave-google>
+LLM_PROVIDER=google
+LLM_MODEL=gemini-3.1-flash-lite
+EVAL_MODEL=gemini-3.1-flash-lite
+LANGSMITH_PROJECT=mba-ia-pull-evaluation-prompt
+LANGSMITH_TRACING=true
+LANGSMITH_ENDPOINT=https://api.smith.langchain.com
 ```
 
-4. Executar avaliação
+Substitua apenas os placeholders localmente; não inclua credenciais reais no repositório.
 
-```
-python src/evaluate.py
-```
+O handle público deve ser criado no LangSmith antes do push. Ele é usado no identificador `{username}/bug_to_user_story_v2`.
 
-## Entregável
+### Ordem de execução
 
-1. Repositório público no GitHub (fork do repositório base) contendo:
+1. Recuperar o prompt original:
 
-- Todo o código-fonte implementado
-- Arquivo prompts/bug_to_user_story_v2.yml 100% preenchido e funcional
-- Arquivo README.md atualizado
+   ```bash
+   python src/pull_prompts.py
+   ```
 
-2. README.md deve conter:
+2. Revisar ou otimizar `prompts/bug_to_user_story_v2.yml`.
 
-A) Seção "Técnicas Aplicadas (Fase 2)":
+3. Validar e publicar o prompt v2:
 
-- Quais técnicas avançadas você escolheu para refatorar os prompts
-- Justificativa de por que escolheu cada técnica
-- Exemplos práticos de como aplicou cada técnica
+   ```bash
+   python src/push_prompts.py
+   ```
 
-B) Seção "Resultados Finais":
+4. Executar a avaliação no LangSmith:
 
-- Link público do dataset de avaliação, com os experimentos (ver "Evidências no LangSmith")
-- Screenshots das avaliações com as notas mínimas de 0.8 atingidas
-- Comparação entre o prompt original (v1) e o seu otimizado (v2): o que mudou e por quê
+   ```bash
+   python src/evaluate.py
+   ```
 
-C) Seção "Como Executar":
+   Esse comando avalia o prompt v2 publicado em `{username}/bug_to_user_story_v2`, usando o dataset, modelo e avaliadores configurados.
 
-- Instruções claras e detalhadas de como executar o projeto
-- Pré-requisitos e dependências
-- Comandos para cada fase do projeto
+### Reproduzir o baseline v1
 
-3. Evidências no LangSmith:
+O `main()` de `src/evaluate.py` lista o v2 por padrão. Para avaliar o prompt original sem modificar esse arquivo, reutilize suas funções públicas `create_evaluation_dataset()`, `run_experiment()` e `display_results()`:
 
-- Link público do dataset de avaliação (ou screenshots do dashboard)
-- Devem estar visíveis:
-  - Dataset de avaliação com 15 exemplos
-  - Execuções dos prompts v2 (otimizados) com notas ≥ 0.8
-  - Tracing detalhado de pelo menos 3 exemplos
-
-O link que o `src/evaluate.py` imprime ao final só abre para quem tem acesso ao seu
-workspace. Para gerar um endereço que qualquer pessoa consiga abrir, compartilhe o
-dataset de avaliação — ele expõe junto os experimentos rodados contra ele:
-
-```python
+```bash
+PYTHONPATH=src python - <<'PY'
+import os
 from langsmith import Client
+from evaluate import create_evaluation_dataset, run_experiment, display_results
 
-print(Client().share_dataset(dataset_name="<seu LANGSMITH_PROJECT>-eval")["url"])
+client = Client()
+dataset_name = f"{os.environ['LANGSMITH_PROJECT']}-eval"
+create_evaluation_dataset(client, dataset_name, "datasets/bug_to_user_story.jsonl")
+prompt_name = "leonanluppi/bug_to_user_story_v1"
+scores, experiment_url = run_experiment(client, prompt_name, dataset_name)
+display_results(prompt_name, scores)
+print(experiment_url)
+PY
 ```
 
-Rode uma vez e guarde o endereço: ao compartilhar de novo, o link muda.
+Esse procedimento reutiliza o mesmo dataset, `LLM_MODEL`, `EVAL_MODEL`, provider e avaliadores do fluxo do v2. Não execute o exemplo sem necessidade: ele consome tokens da API e cria um novo experimento no LangSmith.
 
-## Dicas Finais
+5. Executar os testes estruturais:
 
-- Lembre-se da importância da especificidade, contexto e persona ao refatorar prompts
-- Use Few-shot Learning com 2-3 exemplos claros para melhorar drasticamente a performance
-- Chain of Thought (CoT) é excelente para tarefas que exigem raciocínio complexo (como análise de bugs)
-- Use o Tracing do LangSmith como sua principal ferramenta de debug - ele mostra exatamente o que o LLM está "pensando"
-- Não altere os datasets de avaliação - apenas os prompts em prompts/bug_to_user_story_v2.yml
-- Itere, itere, itere - é normal precisar de 3-5 iterações para atingir 0.8 em todas as métricas
-- Documente seu processo - a jornada de otimização é tão importante quanto o resultado final
+   ```bash
+   python -m pytest tests/test_prompts.py -v
+   ```
+
+Os scripts de pull, push e avaliação dependem de credenciais válidas e de conexão com os serviços. Nenhuma credencial deve ser incluída no código, no YAML ou neste README.
+
+## 12. Conclusão e limitações
+
+O projeto implementa o fluxo completo solicitado: recuperação do prompt v1, construção do v2 com cinco técnicas, publicação pública versionada, avaliação no LangSmith, tracing e testes estruturais. Todas as configurações experimentais documentadas atingiram o critério acadêmico de aprovação.
+
+As conclusões são limitadas por:
+
+- Apenas 15 exemplos no dataset.
+- Uma execução experimental por configuração avaliada.
+- Possível variabilidade das avaliações realizadas pela LLM.
+- Uso do mesmo dataset durante desenvolvimento e avaliação.
+- Ausência de dataset independente de validação.
+- Divergências entre relatos originais e respostas de referência.
+- Três ciclos de avaliação: baseline e duas revisões experimentais do v2.
+- Ausência de evidência de superioridade geral do v2 sobre o baseline.
+
+Assim, os resultados sustentam a aprovação acadêmica das versões avaliadas, mas não uma conclusão geral de superioridade, generalização ou estabilidade fora deste dataset e desta configuração experimental.
